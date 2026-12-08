@@ -49,9 +49,27 @@ var gateway = SlopwallGateway.builder(router, limiter)
     .build();
 ```
 
+## Interactive Demo Playground
+
+Run the built-in HTTP playground locally with zero external API keys:
+
+```bash
+./gradlew shadowJar --no-daemon
+java --enable-preview -jar build/libs/slopwall-demo.jar
+```
+
+Open `http://localhost:8080` to test normal chat, simulated primary 429/503 automatic failover, SQLite cache hits, and hard token-budget exhaustion. Set `PORT` to override the default port `8080`.
+
+Deploy to Heroku (Java 21 via `system.properties` and `Procfile`):
+
+```bash
+heroku create
+git push heroku main
+```
+
 ## Test Coverage
 
-The test suite contains 35 tests covering all core components and failure modes:
+The test suite contains 44 tests covering all core components, failure modes, and the interactive demo server:
 
 - Rate limiter tests verify atomic CAS consumption, refill behavior, unknown tenant handling, and token reconciliation between estimated and actual usage.
 - Sliding window circuit breaker tests verify state transitions from CLOSED to OPEN on failure rate thresholds, window sliding logic, and probe recovery via HALF_OPEN.
@@ -100,7 +118,7 @@ Both 429 and 503 HTTP errors and network timeouts trigger fallback. Non-retryabl
 ./gradlew clean build
 ```
 
-35 tests. No Docker required. WireMock stubs HTTP in-process.
+44 tests. No Docker required. WireMock stubs HTTP in-process.
 
 ## JFR
 

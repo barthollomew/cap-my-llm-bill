@@ -1,5 +1,6 @@
 plugins {
     `java-library`
+    id("com.gradleup.shadow") version "8.3.5"
 }
 
 java {
@@ -50,4 +51,16 @@ dependencies {
 
     // Mockito (stub EmbeddingEngine in cache tests)
     testImplementation("org.mockito:mockito-core:5.14.2")
+}
+
+tasks.named<com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar>("shadowJar") {
+    archiveFileName.set("slopwall-demo.jar")
+    manifest {
+        attributes["Main-Class"] = "com.slopwall.demo.SlopwallDemoServer"
+    }
+    mergeServiceFiles()
+}
+
+tasks.register("stage") {
+    dependsOn("shadowJar")
 }
