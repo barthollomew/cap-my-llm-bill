@@ -92,7 +92,7 @@ class FaultInjectionIntegrationTest {
         var router = new FallbackRouter(new RouterConfig(
             new OpenAiProvider(slowServer.baseUrl(), "k"),
             new OpenAiProvider(fastServer.baseUrl(), "k"),
-            Duration.ofMillis(500),
+            Duration.ofSeconds(5),
             new com.slopwall.breaker.SlidingWindowCircuitBreaker(),
             new com.slopwall.breaker.SlidingWindowCircuitBreaker()));
         try (var gateway = SlopwallGateway.builder(router, limiter).build()) {
@@ -120,12 +120,12 @@ class FaultInjectionIntegrationTest {
 
     @Test
     void primarySlowHeaders_fallbackAnswersOnceAndChargesOnce() {
-        assertFallbackAnswersOnceAndChargesOnce(ok(okBody()).withFixedDelay(3_000));
+        assertFallbackAnswersOnceAndChargesOnce(ok(okBody()).withFixedDelay(10_000));
     }
 
     @Test
     void primaryStallsMidBody_fallbackAnswersOnceAndChargesOnce() {
-        assertFallbackAnswersOnceAndChargesOnce(ok(okBody()).withChunkedDribbleDelay(4, 4_000));
+        assertFallbackAnswersOnceAndChargesOnce(ok(okBody()).withChunkedDribbleDelay(4, 10_000));
     }
 
     @Test
