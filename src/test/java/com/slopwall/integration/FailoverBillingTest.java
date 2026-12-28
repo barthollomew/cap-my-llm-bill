@@ -6,6 +6,8 @@ import com.slopwall.client.*;
 import com.slopwall.ratelimit.TokenBucketRateLimiter;
 import com.slopwall.router.*;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import java.net.http.HttpTimeoutException;
 import java.time.Duration;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -38,8 +40,12 @@ class FailoverBillingTest {
     private final SlidingWindowCircuitBreaker fallbackBreaker = new SlidingWindowCircuitBreaker();
 
     private int failedStatus(AiProvider primary, AiProvider fallback) {
+        return failedStatus(primary, fallback, Duration.ofSeconds(2));
+    }
+
+    private int failedStatus(AiProvider primary, AiProvider fallback, Duration primaryTimeout) {
         limiter.registerTenant("t1", 100, 0);
-        var router = new FallbackRouter(new RouterConfig(primary, fallback, Duration.ofSeconds(2),
+        var router = new FallbackRouter(new RouterConfig(primary, fallback, primaryTimeout,
             new SlidingWindowCircuitBreaker(), fallbackBreaker));
         try (var gateway = SlopwallGateway.builder(router, limiter).build()) {
             return assertThrows(ProviderException.class,
@@ -63,8 +69,34 @@ class FailoverBillingTest {
     }
 
     @Test
-    void primaryTimeoutThenFallback429_keepsEstimate() {
-        assertEquals(429, failedStatus(timeout(), status(429)));
+    void primary429ThenFallback503_refundsEstimate() {
+        assertEquals(503, failedStatus(status(429), status(503)));
+        assertRemaining(100);
+    }
+
+    @Test
+    void primary429ThenFallbackBreakerOpen_refundsEstimate() {
+        for (int i = 0; i < 10; i++) fallbackBreaker.recordFailure();
+        var fallback = status(429);
+        assertEquals(503, failedStatus(status(429), fallback));
+        assertEquals(0, fallback.calls.get());
+        assertRemaining(100);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {429, 503})
+    void routerTimesOutPrimaryThenFallbackRejects_keepsEstimate(int fallbackStatus) {
+        var primary = new FailingProvider(() -> {
+            try {
+                Thread.sleep(Duration.ofSeconds(10));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return new ProviderException("stub", 429, "ended after the router gave up");
+        });
+        var fallback = status(fallbackStatus);
+        assertEquals(fallbackStatus, failedStatus(primary, fallback, Duration.ofMillis(50)));
+        assertEquals(1, fallback.calls.get());
         assertRemaining(60);
     }
 

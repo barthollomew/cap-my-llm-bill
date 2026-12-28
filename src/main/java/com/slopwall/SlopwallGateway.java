@@ -69,7 +69,7 @@ public final class SlopwallGateway implements AutoCloseable {
         return response;
     }
 
-    // Only 429/503 on every attempt is a definite rejection; a timeout or dropped connection may still be billed.
+    // 429/503 are treated as unbilled refusals; any other failure may have been billed, so the estimate stays charged.
     private static boolean rejectedBeforeBilling(ProviderException e) {
         if (!isRejection(e)) return false;
         for (Throwable s : e.getSuppressed()) {
