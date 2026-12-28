@@ -71,11 +71,15 @@ public final class SlopwallGateway implements AutoCloseable {
 
     // Only 429/503 on every attempt is a definite rejection; a timeout or dropped stream may still be billed.
     private static boolean rejectedBeforeBilling(ProviderException e) {
-        if (!e.isRetryable()) return false;
+        if (!isRejection(e)) return false;
         for (Throwable s : e.getSuppressed()) {
-            if (!(s instanceof ProviderException pe) || !pe.isRetryable()) return false;
+            if (!isRejection(s)) return false;
         }
         return true;
+    }
+
+    private static boolean isRejection(Throwable t) {
+        return t instanceof ProviderException pe && (pe.httpStatus() == 429 || pe.httpStatus() == 503);
     }
 
     private void emitTokenUsage(AiRequest req, AiResponse resp, int estimated) {

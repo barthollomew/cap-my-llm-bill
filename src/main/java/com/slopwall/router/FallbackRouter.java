@@ -26,7 +26,7 @@ public final class FallbackRouter {
                 try {
                     return callWithBreaker(config.fallback(), config.fallbackBreaker(), request);
                 } catch (ProviderException fallbackFailure) {
-                    fallbackFailure.addSuppressed(e);
+                    if (fallbackFailure != e) fallbackFailure.addSuppressed(e);
                     throw fallbackFailure;
                 }
             }
