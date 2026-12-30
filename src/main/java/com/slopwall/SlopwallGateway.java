@@ -32,7 +32,7 @@ public final class SlopwallGateway implements AutoCloseable {
         }
 
         if (cache != null) {
-            var hit = cache.lookup(request.tenantId(), request.prompt());
+            var hit = cache.lookup(request);
             if (hit.isPresent()) {
                 rateLimiter.reconcile(request.tenantId(), estimated, 0);
                 emitCacheHit(request.tenantId(), 1.0f, 0L);
@@ -59,7 +59,7 @@ public final class SlopwallGateway implements AutoCloseable {
 
         if (cache != null) {
             Thread.ofVirtual().start(() ->
-                cache.store(request.tenantId(), request.prompt(), response.content()));
+                cache.store(request, response.content()));
         }
 
         if (shadowTester != null) {

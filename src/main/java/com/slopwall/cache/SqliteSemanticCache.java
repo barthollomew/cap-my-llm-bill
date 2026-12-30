@@ -1,5 +1,6 @@
 package com.slopwall.cache;
 
+import com.slopwall.client.AiRequest;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.security.MessageDigest;
@@ -28,30 +29,51 @@ public final class SqliteSemanticCache implements SemanticCache, AutoCloseable {
                     prompt_text  TEXT    NOT NULL,
                     embedding    BLOB    NOT NULL,
                     response     TEXT    NOT NULL,
-                    created_at   INTEGER NOT NULL
+                    created_at   INTEGER NOT NULL,
+                    model        TEXT    NOT NULL DEFAULT '',
+                    max_tokens   INTEGER NOT NULL DEFAULT -2147483648
                 )""");
-            st.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_tenant_hash ON semantic_cache(tenant, prompt_hash)");
+            if (!hasModelColumn(st)) addScopeColumns(st);
+            st.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_scope_hash ON semantic_cache(tenant, model, max_tokens, prompt_hash)");
+            st.execute("DROP INDEX IF EXISTS idx_tenant_hash");
             st.execute("CREATE INDEX IF NOT EXISTS idx_tenant ON semantic_cache(tenant)");
+        } catch (Throwable t) {
+            try (conn) { throw t; }
         }
     }
 
+    private static boolean hasModelColumn(Statement st) throws SQLException {
+        try (var rs = st.executeQuery("SELECT 1 FROM pragma_table_info('semantic_cache') WHERE name='model'")) {
+            return rs.next();
+        }
+    }
+
+    private static void addScopeColumns(Statement st) throws SQLException {
+        st.execute("BEGIN IMMEDIATE");
+        if (!hasModelColumn(st)) {
+            st.execute("ALTER TABLE semantic_cache ADD COLUMN model TEXT NOT NULL DEFAULT ''");
+            st.execute("ALTER TABLE semantic_cache ADD COLUMN max_tokens INTEGER NOT NULL DEFAULT -2147483648");
+        }
+        st.execute("COMMIT");
+    }
+
     @Override
-    public Optional<String> lookup(String tenantId, String prompt) {
-        String hash = sha256(prompt);
+    public Optional<String> lookup(AiRequest request) {
+        String hash = sha256(request.prompt());
         try (var ps = conn.prepareStatement(
-                "SELECT response FROM semantic_cache WHERE tenant=? AND prompt_hash=?")) {
-            ps.setString(1, tenantId);
-            ps.setString(2, hash);
+                "SELECT response FROM semantic_cache WHERE tenant=? AND model=? AND max_tokens=? AND prompt_hash=?")) {
+            bindScope(ps, request);
+            ps.setString(4, hash);
             var rs = ps.executeQuery();
             if (rs.next()) return Optional.of(rs.getString(1));
         } catch (SQLException e) {
             throw new RuntimeException(e);
         }
 
-        float[] queryVec = engine.embed(prompt);
+        float[] queryVec = engine.embed(request.prompt());
         try (var ps = conn.prepareStatement(
-                "SELECT embedding, response FROM semantic_cache WHERE tenant=? ORDER BY created_at DESC LIMIT 1000")) {
-            ps.setString(1, tenantId);
+                "SELECT embedding, response FROM semantic_cache WHERE tenant=? AND model=? AND max_tokens=? ORDER BY created_at DESC LIMIT 1000")) {
+            bindScope(ps, request);
             var rs = ps.executeQuery();
             float bestSim = -1f;
             String bestResp = null;
@@ -68,18 +90,18 @@ public final class SqliteSemanticCache implements SemanticCache, AutoCloseable {
     }
 
     @Override
-    public synchronized void store(String tenantId, String prompt, String response) {
-        String hash = sha256(prompt);
-        float[] vec = engine.embed(prompt);
+    public synchronized void store(AiRequest request, String response) {
+        String hash = sha256(request.prompt());
+        float[] vec = engine.embed(request.prompt());
         byte[] blob = floatsToBytes(vec);
         try (var ps = conn.prepareStatement(
-                "INSERT OR REPLACE INTO semantic_cache(tenant,prompt_hash,prompt_text,embedding,response,created_at) VALUES(?,?,?,?,?,?)")) {
-            ps.setString(1, tenantId);
-            ps.setString(2, hash);
-            ps.setString(3, prompt);
-            ps.setBytes(4, blob);
-            ps.setString(5, response);
-            ps.setLong(6, System.currentTimeMillis() / 1000);
+                "INSERT OR REPLACE INTO semantic_cache(tenant,model,max_tokens,prompt_hash,prompt_text,embedding,response,created_at) VALUES(?,?,?,?,?,?,?,?)")) {
+            bindScope(ps, request);
+            ps.setString(4, hash);
+            ps.setString(5, request.prompt());
+            ps.setBytes(6, blob);
+            ps.setString(7, response);
+            ps.setLong(8, System.currentTimeMillis() / 1000);
             ps.executeUpdate();
         } catch (SQLException e) {
             throw new RuntimeException(e);
@@ -89,6 +111,12 @@ public final class SqliteSemanticCache implements SemanticCache, AutoCloseable {
     @Override
     public void close() throws Exception {
         conn.close();
+    }
+
+    private static void bindScope(PreparedStatement ps, AiRequest request) throws SQLException {
+        ps.setString(1, request.tenantId());
+        ps.setString(2, request.model() == null ? "" : request.model());
+        ps.setInt(3, request.maxTokens());
     }
 
     private static byte[] floatsToBytes(float[] v) {
