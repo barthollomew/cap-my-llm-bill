@@ -6,6 +6,11 @@ import com.slopwall.client.*;
 import com.slopwall.ratelimit.TokenBucketRateLimiter;
 import com.slopwall.router.*;
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.io.TempDir;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
+import java.nio.file.Path;
+import java.sql.DriverManager;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.concurrent.*;
@@ -27,24 +32,14 @@ class CacheKeyTest {
         public String name() { return "echo"; }
     };
 
-    private final Semaphore stored = new Semaphore(0);
+    // One entry per finished store(), empty when it succeeded
+    private final BlockingQueue<Optional<Throwable>> stores = new LinkedBlockingQueue<>();
     private SqliteSemanticCache sqlite;
     private SlopwallGateway gateway;
 
     @BeforeEach
     void setUp() throws Exception {
-        sqlite = new SqliteSemanticCache(":memory:", SAME_VECTOR, 0.95f);
-        var signalling = new SemanticCache() {
-            public Optional<String> lookup(String tenantId, String prompt) { return sqlite.lookup(tenantId, prompt); }
-            public void store(String tenantId, String prompt, String response) {
-                sqlite.store(tenantId, prompt, response);
-                stored.release();
-            }
-        };
-        gateway = SlopwallGateway
-            .builder(new FallbackRouter(RouterConfig.of(ECHO, ECHO)), new TokenBucketRateLimiter())
-            .semanticCache(signalling)
-            .build();
+        open(":memory:");
     }
 
     @AfterEach
@@ -53,36 +48,98 @@ class CacheKeyTest {
         sqlite.close();
     }
 
-    private AiResponse chat(String tenant, String model, int maxTokens, String prompt) throws InterruptedException {
-        var resp = gateway.chat(new AiRequest(tenant, model, prompt, maxTokens, Duration.ofSeconds(5)));
-        if (!resp.cacheHit()) assertTrue(stored.tryAcquire(10, TimeUnit.SECONDS), "answer was never cached");
+    private void open(String path) throws Exception {
+        sqlite = new SqliteSemanticCache(path, SAME_VECTOR, 0.95f);
+        var signalling = (SemanticCache) Proxy.newProxyInstance(getClass().getClassLoader(),
+            new Class<?>[] {SemanticCache.class}, (proxy, method, args) -> {
+                Throwable failure = null;
+                try {
+                    return method.invoke(sqlite, args);
+                } catch (InvocationTargetException e) {
+                    failure = e.getCause();
+                    throw failure;
+                } finally {
+                    if (method.getName().equals("store")) stores.add(Optional.ofNullable(failure));
+                }
+            });
+        gateway = SlopwallGateway
+            .builder(new FallbackRouter(RouterConfig.of(ECHO, ECHO)), new TokenBucketRateLimiter())
+            .semanticCache(signalling)
+            .build();
+    }
+
+    private AiResponse chat(String model, int maxTokens, String prompt) throws Exception {
+        var resp = gateway.chat(new AiRequest("t1", model, prompt, maxTokens, Duration.ofSeconds(5)));
+        if (!resp.cacheHit()) {
+            var failure = stores.poll(10, TimeUnit.SECONDS);
+            assertNotNull(failure, "answer was never cached");
+            if (failure.isPresent()) throw new AssertionError("store failed", failure.get());
+        }
         return resp;
     }
 
     @Test
-    void sameTenantModelAndLimit_hits() throws Exception {
-        chat("t1", "small", 100, "hello");
-        assertTrue(chat("t1", "small", 100, "hello").cacheHit());
-        var near = chat("t1", "small", 100, "hello again");
+    void sameModelAndLimit_similarPromptHits() throws Exception {
+        chat("small", 100, "hello");
+        var near = chat("small", 100, "hello again");
         assertTrue(near.cacheHit());
         assertEquals("t1/small/100", near.content());
     }
 
     @Test
     void differentModel_misses() throws Exception {
-        chat("t1", "small", 100, "hello");
-        assertEquals("t1/large/100", chat("t1", "large", 100, "hello").content());
+        chat("small", 100, "hello");
+        assertEquals("t1/large/100", chat("large", 100, "hello").content());
+        var first = chat("small", 100, "hello");
+        assertTrue(first.cacheHit());
+        assertEquals("t1/small/100", first.content());
     }
 
     @Test
     void differentMaxTokens_misses() throws Exception {
-        chat("t1", "small", 5, "hello");
-        assertEquals("t1/small/100", chat("t1", "small", 100, "hello").content());
+        chat("small", 5, "hello");
+        assertEquals("t1/small/100", chat("small", 100, "hello").content());
+        assertEquals("t1/small/5", chat("small", 5, "hello").content());
     }
 
     @Test
-    void separatorInsideTenantOrModel_doesNotMixTenants() throws Exception {
-        chat("a:100:b", "c", 100, "hello");
-        assertEquals("a/b:100:c/100", chat("a", "b:100:c", 100, "hello").content());
+    void nullModel_isCached() throws Exception {
+        chat(null, 100, "hello");
+        assertTrue(chat(null, 100, "hello").cacheHit());
+    }
+
+    @Test
+    @SuppressWarnings("deprecation")
+    void answerStoredWithoutModel_isOnlySeenWithoutModel() throws Exception {
+        sqlite.store("t1", "hello", "no model");
+        assertEquals("t1/small/100", chat("small", 100, "hello").content());
+        assertEquals(Optional.of("no model"), sqlite.lookup("t1", "hello"));
+    }
+
+    @Test
+    @SuppressWarnings("deprecation")
+    void olderDatabase_keepsItsRowsAndSeparatesModels(@TempDir Path dir) throws Exception {
+        String path = dir.resolve("cache.db").toString();
+        // SHA-256 of "hello"
+        String hash = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
+        try (var conn = DriverManager.getConnection("jdbc:sqlite:" + path); var st = conn.createStatement()) {
+            st.execute("""
+                CREATE TABLE semantic_cache (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT, tenant TEXT NOT NULL, prompt_hash TEXT NOT NULL,
+                    prompt_text TEXT NOT NULL, embedding BLOB NOT NULL, response TEXT NOT NULL,
+                    created_at INTEGER NOT NULL)""");
+            st.execute("CREATE UNIQUE INDEX idx_tenant_hash ON semantic_cache(tenant, prompt_hash)");
+            st.execute("INSERT INTO semantic_cache VALUES(1, 't1', '" + hash + "', 'hello', x'3f80000000000000', 'old', 0)");
+        }
+        tearDown();
+        open(path);
+        assertEquals("t1/small/100", chat("small", 100, "hello").content());
+        assertEquals("t1/large/100", chat("large", 100, "hello").content());
+        assertEquals("t1/small/100", chat("small", 100, "hello").content());
+        assertEquals(Optional.of("old"), sqlite.lookup("t1", "hello"));
+
+        try (var conn = DriverManager.getConnection("jdbc:sqlite:" + path); var st = conn.createStatement()) {
+            assertEquals(3, st.executeUpdate("DELETE FROM semantic_cache WHERE tenant = 't1'"));
+        }
     }
 }

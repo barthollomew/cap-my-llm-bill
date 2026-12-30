@@ -32,7 +32,7 @@ public final class SlopwallGateway implements AutoCloseable {
         }
 
         if (cache != null) {
-            var hit = cache.lookup(cacheScope(request), request.prompt());
+            var hit = cache.lookup(request);
             if (hit.isPresent()) {
                 rateLimiter.reconcile(request.tenantId(), estimated, 0);
                 emitCacheHit(request.tenantId(), 1.0f, 0L);
@@ -59,7 +59,7 @@ public final class SlopwallGateway implements AutoCloseable {
 
         if (cache != null) {
             Thread.ofVirtual().start(() ->
-                cache.store(cacheScope(request), request.prompt(), response.content()));
+                cache.store(request, response.content()));
         }
 
         if (shadowTester != null) {
@@ -67,12 +67,6 @@ public final class SlopwallGateway implements AutoCloseable {
         }
 
         return response;
-    }
-
-    // The tenant length keeps ids that contain ':' from matching another tenant's scope.
-    private static String cacheScope(AiRequest request) {
-        String tenant = request.tenantId();
-        return tenant.length() + ":" + tenant + ":" + request.maxTokens() + ":" + request.model();
     }
 
     // 429/503 are treated as unbilled refusals; any other failure may have been billed, so the estimate stays charged.
