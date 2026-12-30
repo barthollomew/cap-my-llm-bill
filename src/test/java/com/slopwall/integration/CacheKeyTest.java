@@ -99,7 +99,9 @@ class CacheKeyTest {
     void differentMaxTokens_misses() throws Exception {
         chat("small", 5, "hello");
         assertEquals("t1/small/100", chat("small", 100, "hello").content());
-        assertEquals("t1/small/5", chat("small", 5, "hello").content());
+        var first = chat("small", 5, "hello");
+        assertTrue(first.cacheHit());
+        assertEquals("t1/small/5", first.content());
     }
 
     @Test
