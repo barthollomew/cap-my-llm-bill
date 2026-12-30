@@ -86,16 +86,17 @@ Streaming would need a different rule. Once a token has reached the caller, a si
 
 ## Cache Key Safety
 
-The gateway passes `SemanticCache` a scope built from `maxTokens`, the tenant and the model in place of the bare tenant id. `SqliteSemanticCache` stores it in the `tenant` column and filters both the exact match and the cosine scan by it:
+The gateway passes `SemanticCache` a scope built from the tenant, `maxTokens` and the model in place of the bare tenant id. `SqliteSemanticCache` stores it in the `tenant` column and filters both the exact match and the cosine scan by it:
 
 - **Tenant:** one tenant never gets an answer cached for another. The scope includes the length of the tenant id, so a separator inside an id cannot make two scopes equal.
 - **Model:** an answer from one model is never returned for a request to another.
 - **maxTokens:** an answer cut short by a low limit is never returned for a request with a higher one.
 
-Rows written before the scope existed hold a bare tenant id. The gateway no longer matches them and does not delete them. To delete the rows of one tenant, match on `tenant` as a scope and not as an id.
+Rows written before the scope existed hold a bare tenant id. The gateway no longer matches them and does not delete them. A scope starts with the length of the tenant id, a colon, the id and a colon. To delete the rows of tenant `t1`, run `DELETE FROM semantic_cache WHERE substr(tenant, 1, 5) = '2:t1:';`.
 
 What the key does not cover:
 
+- **Malformed ids:** SQLite stores an unpaired surrogate as `?`, so a tenant id that holds one shares entries with the id that has `?` in its place. Tenant ids must be valid Unicode.
 - **Provider:** an answer from the fallback is stored under the requested model and is still served after the primary recovers.
 - **Age:** entries do not expire. The cosine scan reads only the 1000 newest rows of a scope, but the exact match reads all of them.
 - **Embedding model:** vectors from different models are compared if their sizes match, and the lookup throws if they do not. Clear the table when the model changes, as [RUNBOOK.md](RUNBOOK.md) says.

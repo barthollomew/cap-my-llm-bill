@@ -82,7 +82,7 @@ class CacheKeyTest {
 
     @Test
     void separatorInsideTenantOrModel_doesNotMixTenants() throws Exception {
-        chat("a:b", "c", 100, "hello");
-        assertEquals("a/b:c/100", chat("a", "b:c", 100, "hello").content());
+        chat("a:100:b", "c", 100, "hello");
+        assertEquals("a/b:100:c/100", chat("a", "b:100:c", 100, "hello").content());
     }
 }

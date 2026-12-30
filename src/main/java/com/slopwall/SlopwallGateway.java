@@ -72,7 +72,7 @@ public final class SlopwallGateway implements AutoCloseable {
     // The tenant length keeps ids that contain ':' from matching another tenant's scope.
     private static String cacheScope(AiRequest request) {
         String tenant = request.tenantId();
-        return request.maxTokens() + ":" + tenant.length() + ":" + tenant + ":" + request.model();
+        return tenant.length() + ":" + tenant + ":" + request.maxTokens() + ":" + request.model();
     }
 
     // 429/503 are treated as unbilled refusals; any other failure may have been billed, so the estimate stays charged.

@@ -79,7 +79,8 @@ class PartialResponseTest {
     void primaryStallsMidBody_fallbackAnswersAndOnlyItsUsageIsCharged() {
         servePartialBody(true);
         try (var gateway = gateway(Duration.ofSeconds(1))) {
-            assertEquals("whole answer", gateway.chat(request()).content());
+            var answer = assertTimeout(Duration.ofSeconds(5), () -> gateway.chat(request()));
+            assertEquals("whole answer", answer.content());
         }
         assertEquals(1, fallbackCalls.get());
         assertRemaining(970);
