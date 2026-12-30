@@ -42,7 +42,13 @@ public final class SlopwallGateway implements AutoCloseable {
         }
 
         long start = System.nanoTime();
-        AiResponse response = router.route(request);
+        AiResponse response;
+        try {
+            response = router.route(request);
+        } catch (ProviderException e) {
+            if (rejectedBeforeBilling(e)) rateLimiter.reconcile(request.tenantId(), estimated, 0);
+            throw e;
+        }
         long latencyMs = (System.nanoTime() - start) / 1_000_000;
 
         int actual = response.promptTokens() + response.completionTokens();
@@ -61,6 +67,19 @@ public final class SlopwallGateway implements AutoCloseable {
         }
 
         return response;
+    }
+
+    // 429/503 are treated as unbilled refusals; any other failure may have been billed, so the estimate stays charged.
+    private static boolean rejectedBeforeBilling(ProviderException e) {
+        if (!isRejection(e)) return false;
+        for (Throwable s : e.getSuppressed()) {
+            if (!isRejection(s)) return false;
+        }
+        return true;
+    }
+
+    private static boolean isRejection(Throwable t) {
+        return t instanceof ProviderException pe && (pe.httpStatus() == 429 || pe.httpStatus() == 503);
     }
 
     private void emitTokenUsage(AiRequest req, AiResponse resp, int estimated) {

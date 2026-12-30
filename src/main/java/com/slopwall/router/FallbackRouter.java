@@ -23,7 +23,12 @@ public final class FallbackRouter {
         } catch (ProviderException e) {
             config.primaryBreaker().recordFailure();
             if (e.triggersFallback()) {
-                return callWithBreaker(config.fallback(), config.fallbackBreaker(), request);
+                try {
+                    return callWithBreaker(config.fallback(), config.fallbackBreaker(), request);
+                } catch (ProviderException fallbackFailure) {
+                    if (fallbackFailure != e) fallbackFailure.addSuppressed(e);
+                    throw fallbackFailure;
+                }
             }
             throw e;
         }
