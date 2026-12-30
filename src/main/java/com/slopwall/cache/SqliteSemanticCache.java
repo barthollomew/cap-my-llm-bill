@@ -50,7 +50,6 @@ public final class SqliteSemanticCache implements SemanticCache, AutoCloseable {
 
     private static void addScopeColumns(Statement st) throws SQLException {
         st.execute("BEGIN IMMEDIATE");
-        // Another process may have added them while this one waited for the write lock
         if (!hasModelColumn(st)) {
             st.execute("ALTER TABLE semantic_cache ADD COLUMN model TEXT NOT NULL DEFAULT ''");
             st.execute("ALTER TABLE semantic_cache ADD COLUMN max_tokens INTEGER NOT NULL DEFAULT 0");

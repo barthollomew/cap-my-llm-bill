@@ -124,7 +124,6 @@ class SemanticCacheTest {
     void failedUpgrade_releasesTheWriteLock(@TempDir Path dir) throws Exception {
         String path = dir.resolve("cache.db").toString();
         try (var conn = DriverManager.getConnection("jdbc:sqlite:" + path); var st = conn.createStatement()) {
-            // max_tokens without model makes the second ALTER TABLE fail
             st.execute("CREATE TABLE semantic_cache (tenant TEXT, max_tokens INTEGER)");
             assertThrows(SQLException.class, () -> new SqliteSemanticCache(path, stubEngine, 0.95f));
             assertEquals(1, st.executeUpdate("INSERT INTO semantic_cache VALUES('t1', 0)"));

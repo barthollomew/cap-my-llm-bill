@@ -32,7 +32,6 @@ class CacheKeyTest {
         public String name() { return "echo"; }
     };
 
-    // One entry per finished store(), empty when it succeeded
     private final BlockingQueue<Optional<Throwable>> stores = new LinkedBlockingQueue<>();
     private SqliteSemanticCache sqlite;
     private SlopwallGateway gateway;
@@ -122,7 +121,6 @@ class CacheKeyTest {
     @SuppressWarnings("deprecation")
     void olderDatabase_keepsItsRowsAndSeparatesModels(@TempDir Path dir) throws Exception {
         String path = dir.resolve("cache.db").toString();
-        // SHA-256 of "hello"
         String hash = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
         try (var conn = DriverManager.getConnection("jdbc:sqlite:" + path); var st = conn.createStatement()) {
             st.execute("""
