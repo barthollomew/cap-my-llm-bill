@@ -9,15 +9,15 @@ public interface SemanticCache {
     Optional<String> lookup(AiRequest request);
     void store(AiRequest request, String response);
 
-    /** @deprecated uses an empty model and maxTokens 0, so it does not see answers to requests that set them. */
+    /** @deprecated uses an empty model and maxTokens Integer.MIN_VALUE, so it does not see answers cached by the gateway. */
     @Deprecated
     default Optional<String> lookup(String tenantId, String prompt) {
-        return lookup(new AiRequest(tenantId, "", prompt, 0, Duration.ZERO));
+        return lookup(new AiRequest(tenantId, "", prompt, Integer.MIN_VALUE, Duration.ZERO));
     }
 
-    /** @deprecated uses an empty model and maxTokens 0, so requests that set them do not see the answer. */
+    /** @deprecated uses an empty model and maxTokens Integer.MIN_VALUE, so the gateway does not see the answer. */
     @Deprecated
     default void store(String tenantId, String prompt, String response) {
-        store(new AiRequest(tenantId, "", prompt, 0, Duration.ZERO), response);
+        store(new AiRequest(tenantId, "", prompt, Integer.MIN_VALUE, Duration.ZERO), response);
     }
 }

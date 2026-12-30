@@ -111,9 +111,11 @@ class CacheKeyTest {
 
     @Test
     @SuppressWarnings("deprecation")
-    void answerStoredWithoutModel_isOnlySeenWithoutModel() throws Exception {
+    void answerStoredWithoutRequest_isNotSeenByGateway() throws Exception {
         sqlite.store("t1", "hello", "no model");
         assertEquals("t1/small/100", chat("small", 100, "hello").content());
+        assertEquals("t1/null/0", chat(null, 0, "hello").content());
+        assertEquals("t1/null/-1", chat(null, -1, "hello").content());
         assertEquals(Optional.of("no model"), sqlite.lookup("t1", "hello"));
     }
 
@@ -135,11 +137,12 @@ class CacheKeyTest {
         open(path);
         assertEquals("t1/small/100", chat("small", 100, "hello").content());
         assertEquals("t1/large/100", chat("large", 100, "hello").content());
-        assertEquals("t1/small/100", chat("small", 100, "hello").content());
+        assertEquals("t1/null/0", chat(null, 0, "hello").content());
+        assertEquals("t1/null/-1", chat(null, -1, "hello").content());
         assertEquals(Optional.of("old"), sqlite.lookup("t1", "hello"));
 
         try (var conn = DriverManager.getConnection("jdbc:sqlite:" + path); var st = conn.createStatement()) {
-            assertEquals(3, st.executeUpdate("DELETE FROM semantic_cache WHERE tenant = 't1'"));
+            assertEquals(5, st.executeUpdate("DELETE FROM semantic_cache WHERE tenant = 't1'"));
         }
     }
 }

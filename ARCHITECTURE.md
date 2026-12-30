@@ -36,13 +36,13 @@ SlopwallGateway.chat()
 
 `SqliteSemanticCache` returns a stored answer only when the tenant, the model and `maxTokens` of the request all match. Each has its own column, and both the exact match and the cosine scan filter by them. A `null` model is stored as an empty string.
 
-- **Tenant:** one tenant never gets an answer cached for another. This assumes that tenant ids are valid Unicode.
+- **Tenant:** one tenant never gets an answer cached for another.
 - **Model:** an answer from one model is never returned for a request to another.
 - **maxTokens:** an answer cut short by a low limit is never returned for a request with a higher one.
 
-A custom `SemanticCache` gets the whole `AiRequest` and must keep these fields apart itself. The deprecated `lookup(tenantId, prompt)` and `store(tenantId, prompt, response)` use an empty model and `maxTokens` 0, so they share no answers with requests that set them.
+A custom `SemanticCache` gets the whole `AiRequest` and must keep these fields apart itself. The deprecated `lookup(tenantId, prompt)` and `store(tenantId, prompt, response)` do not know the model or the limit. They use an empty model and `maxTokens` `Integer.MIN_VALUE`, which no real request should send, so they share no answers with the gateway.
 
-Opening a database from before the `model` and `max_tokens` columns adds them and keeps the rows. Those rows do not say which model gave the answer, so they get an empty model and `maxTokens` 0. To delete everything cached for tenant `t1`, old rows included, run `DELETE FROM semantic_cache WHERE tenant = 't1';`.
+Opening a database from before the `model` and `max_tokens` columns adds them and keeps the rows. Those rows do not say which model gave the answer, so they get the same empty model and `Integer.MIN_VALUE`. Only the deprecated `lookup` still finds them. To delete everything cached for tenant `t1`, old rows included, run `DELETE FROM semantic_cache WHERE tenant = 't1';`.
 
 Do not share the file with an older version. Run `DROP TABLE semantic_cache;` before a rollback, because an older version cannot open a table that holds the same prompt for two models.
 

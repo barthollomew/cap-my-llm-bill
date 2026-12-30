@@ -31,7 +31,7 @@ public final class SqliteSemanticCache implements SemanticCache, AutoCloseable {
                     response     TEXT    NOT NULL,
                     created_at   INTEGER NOT NULL,
                     model        TEXT    NOT NULL DEFAULT '',
-                    max_tokens   INTEGER NOT NULL DEFAULT 0
+                    max_tokens   INTEGER NOT NULL DEFAULT -2147483648
                 )""");
             if (!hasModelColumn(st)) addScopeColumns(st);
             st.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_scope_hash ON semantic_cache(tenant, model, max_tokens, prompt_hash)");
@@ -52,7 +52,7 @@ public final class SqliteSemanticCache implements SemanticCache, AutoCloseable {
         st.execute("BEGIN IMMEDIATE");
         if (!hasModelColumn(st)) {
             st.execute("ALTER TABLE semantic_cache ADD COLUMN model TEXT NOT NULL DEFAULT ''");
-            st.execute("ALTER TABLE semantic_cache ADD COLUMN max_tokens INTEGER NOT NULL DEFAULT 0");
+            st.execute("ALTER TABLE semantic_cache ADD COLUMN max_tokens INTEGER NOT NULL DEFAULT -2147483648");
         }
         st.execute("COMMIT");
     }
